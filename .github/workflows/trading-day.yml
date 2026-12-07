@@ -1,0 +1,75 @@
+# Runs the bot automatically every weekday. Nothing to edit here.
+# 13:00 UTC = 9:00 New York in summer, 8:00 in winter, leaving room for GitHub's start delays.
+# The bot itself checks the real New York time and the market calendar (holidays, half days).
+name: Trading day
+
+on:
+  schedule:
+    - cron: "0 13 * * 1-5"
+  workflow_dispatch: {}
+
+concurrency:
+  group: qulla
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+  ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+jobs:
+  morning:                      # GitHub jobs max out at 6 hours, so the day is split in two
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Load the bot's memory
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-am
+          restore-keys: qulla-data-
+      - name: Trade until 12:30 New York time
+        run: python -m qulla run --until 12:30
+      - name: Save the bot's memory
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-am
+
+  afternoon:
+    needs: morning
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Load the bot's memory
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-pm
+          restore-keys: qulla-data-
+      - name: Trade, manage exits, then run the evening scan (until 16:55 New York time)
+        run: python -m qulla run --until 16:55
+      - name: Save the bot's memory
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-pm
