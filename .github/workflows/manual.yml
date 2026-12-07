@@ -1,0 +1,73 @@
+# Buttons you can press any time: Actions tab -> "Manual tasks" -> Run workflow.
+name: Manual tasks
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What to run
+        required: true
+        default: telegram-test
+        type: choice
+        options:
+          - telegram-test
+          - scan
+          - status
+          - backtest
+          - replay
+      start:
+        description: Start date for backtest/replay (YYYY-MM-DD, optional)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+  ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+
+jobs:
+  task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    # tasks that touch the bot's memory wait their turn behind the trading day
+    concurrency: ${{ (inputs.task == 'scan' || inputs.task == 'status') && 'qulla' || format('manual-{0}', github.run_id) }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Load the bot's memory
+        if: inputs.task != 'telegram-test'
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-manual
+          restore-keys: qulla-data-
+      - name: Run ${{ inputs.task }}
+        run: |
+          S="${{ inputs.start }}"
+          if [ "${{ inputs.task }}" = "backtest" ]; then
+            python -m qulla backtest --minute --max-symbols 3000 ${S:+--start "$S"}
+          elif [ "${{ inputs.task }}" = "replay" ]; then
+            python -m qulla replay ${S:+--start "$S"}
+          else
+            python -m qulla ${{ inputs.task }}
+          fi
+      - name: Save the bot's memory
+        if: inputs.task == 'scan' || inputs.task == 'backtest' || inputs.task == 'replay'
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: qulla-data-${{ github.run_id }}-${{ github.run_attempt }}-manual
+      - name: Attach backtest report (download it from this run's page)
+        if: inputs.task == 'backtest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backtest-report
+          path: reports
