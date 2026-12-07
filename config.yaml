@@ -1,0 +1,114 @@
+# Qullamaggie bot settings. Every default below comes from Kristjan Kullamägi's
+# published rules (blog "My 3 timeless setups", Chat With Traders, Market Wizards:
+# The Next Generation, ch. 1). Comments say where a number is his and where it is
+# our approximation of a discretionary judgement.
+
+mode: paper            # paper = Alpaca paper account (fake money)
+                       # alerts = no broker; tracks a virtual portfolio and tells you what to do
+                       # live = real orders (also needs allow_live: true below)
+allow_live: false
+
+account:
+  risk_per_trade_pct: 0.5        # his usual: 0.5% or less
+  max_risk_per_trade_pct: 1.0    # his absolute max
+  short_risk_per_trade_pct: 0.25 # shorts are smaller for him (not scalable)
+  max_position_pct: 30           # never more than 30% of the account in one stock overnight
+  max_gross_exposure_pct: 100    # 100 = no margin. He adds margin only in strong markets, gradually.
+  max_new_trades_per_day: 6      # our safety cap (his not published)
+  virtual_starting_equity: 100000  # used by alerts mode and backtests
+
+universe:
+  min_price: 2.0
+  min_avg_dollar_volume: 5000000 # avoid illiquid names (his common-mistake list)
+  min_adr_pct: 5.0               # "high ADR is gold" - 5%+
+  momentum_top_pct: 2.0          # top 1-2% by 1, 3 and 6 month gain
+  momentum_periods: [21, 63, 126]  # trading days ~ 1, 3, 6 months
+  exchanges: [NYSE, NASDAQ, AMEX, ARCA, BATS]
+
+regime:                         # 10-day SMA above 20-day SMA, both rising = green light
+  index: QQQ                    # he watches the Nasdaq; SPY is reported too
+  also_report: [SPY]
+  fast: 10
+  slow: 20
+  rising_lookback: 1            # "rising" = higher than N days ago
+  caution_size_multiplier: 0.5  # 10>20 but one average falling: half size
+  red_blocks_longs: true        # 10<20: no new breakouts or EPs (the rule he broke in 2022)
+
+breakout:
+  enabled: true
+  prior_move_min_pct: 30        # 30-100%+ move...
+  prior_move_lookback_days: 63  # ...within the past 1-3 months
+  consolidation_min_days: 5     # 1-3 weeks (Market Wizards) to 2 months (blog)
+  consolidation_max_days: 45
+  max_retrace_of_move: 0.5      # approximation of "orderly": keep at least half the prior move
+  require_higher_lows: true
+  tight_days: 5                 # approximation of "tightening range":
+  tight_bar_ratio: 0.85         #   last 5 days' average bar range <= 0.85 x ADR(20)
+  tight_box_max_adr: 2.5        #   last 5 days' high-low box <= 2.5 x ADR
+  require_10_above_20: true     # surfing the rising 10/20
+  surf_tolerance_adr: 1.0       # recent low within 1 ADR of the 10- or 20-day average
+  pivot_lookback_days: 5        # breakout level = highest high of the tight area
+  max_distance_to_pivot_adr: 1.0
+  max_watchlist: 40
+  skip_before_earnings: true    # he avoids buying right before earnings (Nasdaq calendar, free)
+
+episodic_pivot:
+  enabled: true
+  min_gap_pct: 10               # his rule
+  first_minutes: 15             # volume window after the open
+  min_volume_vs_avg_day: 0.25   # traded >= 25% of a normal day's volume in the first 15 min
+  max_prior_runup_pct: 100      # prefers stocks that have NOT rallied in the prior 3-6 months
+  min_avg_dollar_volume: 2000000
+  min_price: 2.0
+  max_candidates: 15
+
+parabolic_short:
+  enabled: true
+  large_cap_dollar_volume: 100000000  # no free market-cap data; heavy dollar volume = "large cap"
+  large_cap_min_gain_pct: 50     # large caps 50-100%+
+  small_cap_min_gain_pct: 300    # small caps 300-1000%+
+  gain_lookback_days: 10         # "in a few days or weeks" (we use 2 weeks)
+  min_up_days: 3                 # 3-5+ up days in a row; never short day 1, rarely day 2
+  require_easy_to_borrow: true
+  cooldown_days: 5               # after a stop-out, don't re-short the same runner for 5 days (our rule)
+  max_watchlist: 10
+
+entry:
+  opening_range_minutes: 5      # ORH from the first 1, 5 or 60 minute candle; 5 is the middle
+  window_start: "09:35"
+  stop_entries_minutes_before_close: 5
+  limit_slippage_pct: 0.5       # marketable limit this far past the trigger
+  max_stop_adr_multiple: 1.0    # skip if stop (low of day) is wider than 1 ADR
+
+exits:
+  partial_after_days: 3         # sell 1/3-1/2 after 3-5 days...
+  partial_until_day: 5
+  partial_fraction: 0.33
+  breakeven_after_partial: true # ...then stop to breakeven
+  trail_ma: 10                  # 10 = his beginner rule; 20 for slower stocks; "auto" = 10 if ADR>=10% else 20
+  trail_starts_day: 3
+  short_cover_first_ma: 10      # cover half at the 10-day
+  short_cover_second_ma: 20     # rest at the 20-day
+
+schedule:
+  timezone: America/New_York
+  premarket_brief: "09:00"
+  open_setup: "09:35"
+  eod_minutes_before_close: 10  # "closing price" = price 10 min before the close (13:00 on half days);
+                                # exits use market orders because Alpaca paper fills MOC orders only partly
+  evening_scan: "16:30"
+  poll_seconds: 60
+
+data:
+  daily_feed: sip               # free accounts may read SIP history older than 15 min
+  intraday_feed: iex            # free real-time feed; set to sip if you pay for it
+  history_days: 400
+
+notify:
+  telegram: true                # needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env
+  console: true
+
+paths:
+  state: data/state.json
+  cache: data/cache
+  reports: reports
